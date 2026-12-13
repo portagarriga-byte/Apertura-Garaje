@@ -49,8 +49,6 @@
     .enlace-url { font-size: 11px; color: #888; word-break: break-all; margin-bottom: 10px; }
     .btn-copiar { background: #e94560; color: #fff; border: none; border-radius: 6px; padding: 8px 20px; font-size: 13px; cursor: pointer; }
     .btn-copiar.copiado { background: #2eaa83; }
-
-    /* ── Log de accesos ── */
     .seccion-log { margin-top: 20px; border-top: 1px solid #2a2a4a; padding-top: 20px; text-align: left; }
     .seccion-log h2 { font-size: 14px; color: #aaa; margin-bottom: 12px; letter-spacing: 1px; text-align: center; }
     .log-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
@@ -74,7 +72,7 @@
 
   <div class="seccion-invitar" id="secInvitar" style="display:none">
     <h2>CONVIDAR</h2>
-    <button class="btn-inv" id="btnGenerar" onclick="generarEnlace()" disabled>Generar enllaç (1h)</button>
+    <button class="btn-inv" id="btnGenerar" onclick="generarEnlace()" disabled>Generar enllaç (1h / 4 usos)</button>
     <div class="enlace-generado" id="enlaceGenerado">
       <div class="enlace-token" id="tokenGenerado"></div>
       <div class="enlace-url" id="urlGenerada"></div>
@@ -116,9 +114,10 @@
 </div>
 
 <script>
-  var BROKER   = "wss://d3c63be4f2464ff7a1d80943eae17c28.s1.eu.hivemq.cloud:8884/mqtt";
-  var USER     = "portagarriga";
-  var PASS     = "Zener1923jtlcom.";
+  var BROKER   = "wss://g868e77d.ala.eu-central-1.emqxsl.com:8084/mqtt";
+  var USER     = "Jordi";
+  var PASS     = "1923Jtlcom.";
+  var PREFIX   = "porta_garriga";
   var BASE_URL = "https://portagarriga-byte.github.io/invitado-garaje/?t=";
 
   var client = null;
@@ -183,12 +182,12 @@
   function pedirLog() {
     if (!client || !client.connected) return;
     document.getElementById("listaLog").innerHTML = '<p class="log-vacio">Carregant...</p>';
-    client.publish("garaje2/pedir_log", "1");
+    client.publish(PREFIX + "/pedir_log", "1");
     if (timerLog) clearTimeout(timerLog);
     timerLog = setTimeout(function() {
       var lista = document.getElementById("listaLog");
-      if (lista.innerHTML.indexOf("Cargando") !== -1) {
-        lista.innerHTML = '<p class="log-vacio">Sense resposta — prueba de nuevo</p>';
+      if (lista.innerHTML.indexOf("Carregant") !== -1) {
+        lista.innerHTML = '<p class="log-vacio">Sense resposta — prova de nou</p>';
       }
     }, 5000);
   }
@@ -196,7 +195,7 @@
   function borrarLog() {
     if (!client || !client.connected) return;
     if (!confirm("Esborrar tots els registres d'accés?")) return;
-    client.publish("garaje2/borrar_log", "1");
+    client.publish(PREFIX + "/borrar_log", "1");
   }
 
   function renderNoms(datos) {
@@ -218,7 +217,7 @@
   }
 
   function pedirNoms() {
-    if (client && client.connected) client.publish("garaje2/pedir_nombres", "1");
+    if (client && client.connected) client.publish(PREFIX + "/pedir_nombres", "1");
   }
 
   function guardarNom() {
@@ -226,7 +225,7 @@
     var nombre = document.getElementById("inputNom").value.trim();
     if (!minor || !nombre) return;
     if (client && client.connected) {
-      client.publish("garaje2/nuevo_nombre", minor + ":" + nombre);
+      client.publish(PREFIX + "/nuevo_nombre", minor + ":" + nombre);
       document.getElementById("inputMinor").value = "";
       document.getElementById("inputNom").value = "";
       setTimeout(pedirNoms, 500);
@@ -236,7 +235,7 @@
   function borrarNom(minor) {
     if (!confirm("Esborrar el nom del Minor " + minor + "?")) return;
     if (client && client.connected) {
-      client.publish("garaje2/borrar_nombre", String(minor));
+      client.publish(PREFIX + "/borrar_nombre", String(minor));
       setTimeout(pedirNoms, 500);
     }
   }
@@ -265,20 +264,20 @@
 
   function conectar() {
     setEstado("conectando");
-    var clientId = "web_garaje_" + Math.random().toString(16).substr(2, 8);
+    var clientId = "web_portagarriga_" + Math.random().toString(16).substr(2, 8);
     client = mqtt.connect(BROKER, { clientId: clientId, username: USER, password: PASS, reconnectPeriod: 5000, keepalive: 30 });
 
     client.on("connect", function() {
       setEstado("conectado");
-      client.subscribe("garaje2/confirmacion");
-      client.subscribe("garaje2/token_ok");
-      client.subscribe("garaje2/token_generado");
-      client.subscribe("garaje2/tiempo_token");
-      client.subscribe("garaje2/puerta");
-      client.subscribe("garaje2/log");
-      client.subscribe("garaje2/nombres_ok");
+      client.subscribe(PREFIX + "/confirmacion");
+      client.subscribe(PREFIX + "/token_ok");
+      client.subscribe(PREFIX + "/token_generado");
+      client.subscribe(PREFIX + "/tiempo_token");
+      client.subscribe(PREFIX + "/puerta");
+      client.subscribe(PREFIX + "/log");
+      client.subscribe(PREFIX + "/nombres_ok");
       if (!modoInvitado) { pedirLog(); pedirNoms(); }
-      if (modoInvitado) client.publish("garaje2/consulta_token", tokenInvitado);
+      if (modoInvitado) client.publish(PREFIX + "/consulta_token", tokenInvitado);
     });
 
     client.on("error",   function() { setEstado("desconectado"); });
@@ -288,19 +287,19 @@
       var msg = payload.toString();
       var btn = document.getElementById("btnAbrir");
 
-      if (topic === "garaje2/puerta") {
+      if (topic === PREFIX + "/puerta") {
         var el = document.getElementById("puertaEstado");
         if (msg === "abierta") { el.textContent = "▲ Porta oberta"; el.className = "puerta-estado puerta-abierta"; }
         else                   { el.textContent = "▼ Porta tancada"; el.className = "puerta-estado puerta-cerrada"; }
       }
 
-      if (topic === "garaje2/confirmacion" && msg === "1") {
+      if (topic === PREFIX + "/confirmacion" && msg === "1") {
         statusBloqueado = true;
         mostrarStatus("✓ Porta oberta confirmada", "confirm");
         setTimeout(function() { statusBloqueado = false; document.getElementById("status").className = "status"; setTimeout(function() { document.getElementById("status").textContent = ""; }, 400); }, 5000);
       }
 
-      if (topic === "garaje2/token_ok") {
+      if (topic === PREFIX + "/token_ok") {
         btn.disabled = false;
         if (msg === "1") {
           btn.classList.remove("error"); btn.classList.add("abierto"); btn.textContent = "✓";
@@ -313,9 +312,9 @@
         }
       }
 
-      if (topic === "garaje2/token_generado") {
+      if (topic === PREFIX + "/token_generado") {
         var btnGen = document.getElementById("btnGenerar");
-        btnGen.disabled = false; btnGen.textContent = "Generar enllaç (1h)";
+        btnGen.disabled = false; btnGen.textContent = "Generar enllaç (1h / 4 usos)";
         if (msg === "ERROR") { mostrarStatus("Error: sense espai per a més tokens", "err"); return; }
         urlActual = BASE_URL + msg;
         document.getElementById("tokenGenerado").textContent = msg;
@@ -325,20 +324,20 @@
         document.getElementById("btnCopiar").className   = "btn-copiar";
       }
 
-      if (topic === "garaje2/nombres_ok") {
+      if (topic === PREFIX + "/nombres_ok") {
         try {
           var datos = JSON.parse(msg);
           renderNoms(datos);
         } catch(e) {}
       }
 
-      if (topic === "garaje2/log") {
+      if (topic === PREFIX + "/log") {
         if (timerLog) { clearTimeout(timerLog); timerLog = null; }
         try {
           var datos = JSON.parse(msg);
           renderLog(datos);
         } catch(e) {
-          document.getElementById("listaLog").innerHTML = '<p class="log-vacio">Error al leer log</p>';
+          document.getElementById("listaLog").innerHTML = '<p class="log-vacio">Error al llegir log</p>';
         }
       }
     });
@@ -350,9 +349,9 @@
     btn.disabled = true; btn.textContent = "...";
     if (!statusBloqueado) mostrarStatus(modoInvitado ? "Validant accés..." : "Enviant ordre...", "ok");
     if (modoInvitado) {
-      client.publish("garaje2/invitado", tokenInvitado);
+      client.publish(PREFIX + "/invitado", tokenInvitado);
     } else {
-      client.publish("garaje2/abrir", "1");
+      client.publish(PREFIX + "/abrir", "1");
       btn.classList.add("abierto"); btn.textContent = "✓";
       setTimeout(function() {
         btn.disabled = false; btn.classList.remove("abierto"); btn.textContent = "OBRIR";
@@ -366,7 +365,7 @@
     var btnGen = document.getElementById("btnGenerar");
     btnGen.disabled = true; btnGen.textContent = "Generant...";
     document.getElementById("enlaceGenerado").style.display = "none";
-    client.publish("garaje2/nuevo_token", "1");
+    client.publish(PREFIX + "/nuevo_token", "1");
   }
 
   function copiarEnlace() {
