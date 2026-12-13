@@ -125,6 +125,7 @@
   var tokenInvitado = "";
   var urlActual = "";
   var statusBloqueado = false;
+  var timerToken = null;
 
   function getToken() {
     var params = new URLSearchParams(window.location.search);
@@ -313,6 +314,7 @@
       }
 
       if (topic === PREFIX + "/token_generado") {
+        if (timerToken) { clearTimeout(timerToken); timerToken = null; }
         var btnGen = document.getElementById("btnGenerar");
         btnGen.disabled = false; btnGen.textContent = "Generar enllaç (1h / 4 usos)";
         if (msg === "ERROR") { mostrarStatus("Error: sense espai per a més tokens", "err"); return; }
@@ -366,6 +368,15 @@
     btnGen.disabled = true; btnGen.textContent = "Generant...";
     document.getElementById("enlaceGenerado").style.display = "none";
     client.publish(PREFIX + "/nuevo_token", "1");
+
+    if (timerToken) clearTimeout(timerToken);
+    timerToken = setTimeout(function() {
+      if (btnGen.disabled) {
+        btnGen.disabled = false;
+        btnGen.textContent = "Generar enllaç (1h / 4 usos)";
+        mostrarStatus("Sense resposta del C3 — prova de nou", "err", 4000);
+      }
+    }, 5000);
   }
 
   function copiarEnlace() {
