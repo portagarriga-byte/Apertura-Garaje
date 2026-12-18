@@ -58,6 +58,11 @@
     .log-tipo { color: #eee; }
     .log-vacio { color: #555; font-size: 12px; text-align: center; padding: 10px; }
     .btn-log { background: transparent; color: #4ecca3; border: 1px solid #2e6da4; border-radius: 6px; padding: 6px 14px; font-size: 12px; cursor: pointer; width: 100%; margin-bottom: 12px; }
+    .wifi-box { background: #0a2040; border: 1px solid #2e6da4; border-radius: 8px; padding: 14px; margin-bottom: 16px; text-align: left; font-size: 13px; line-height: 1.6; }
+    .wifi-input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #2e6da4; background: #0a2040; color: #eee; font-size: 14px; margin-bottom: 10px; }
+    .btn-wifi-save { background: #e94560; color: #fff; border: none; border-radius: 8px; padding: 12px; font-size: 15px; font-weight: bold; cursor: pointer; width: 100%; }
+    .btn-wifi-save:disabled { background: #555; cursor: not-allowed; }
+    .wifi-msg { font-size: 13px; margin-top: 14px; min-height: 36px; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -86,6 +91,9 @@
   <div id="btnConfigWrap" style="display:none;text-align:center;margin-top:20px;padding-top:16px;border-top:1px solid #2a2a4a">
     <button onclick="mostrarNoms()" style="background:transparent;color:#4ecca3;border:1px solid #4ecca3;border-radius:8px;font-size:16px;cursor:pointer;letter-spacing:1px;padding:10px 24px;width:100%">⚙&nbsp; Gestió de balisses</button>
   </div>
+  <div id="btnWifiWrap" style="display:none;text-align:center;margin-top:12px">
+    <button onclick="mostrarWifi()" style="background:transparent;color:#4ecca3;border:1px solid #4ecca3;border-radius:8px;font-size:16px;cursor:pointer;letter-spacing:1px;padding:10px 24px;width:100%">📶&nbsp; Configurar WiFi</button>
+  </div>
 </div>
 
 <!-- ── Vista gestión de nombres ── -->
@@ -113,6 +121,22 @@
   <div id="listaLog" style="margin-top:12px"><p class="log-vacio">Carregant...</p></div>
 </div>
 
+<!-- ── Vista WiFi ── -->
+<div id="vistaWifi" style="display:none" class="container">
+  <div style="display:flex;align-items:center;margin-bottom:20px">
+    <button onclick="volverDesdeWifi()" style="background:transparent;color:#4ecca3;border:none;font-size:32px;cursor:pointer;margin-right:10px;line-height:1;padding:0">←</button>
+    <h1 style="font-size:18px;letter-spacing:2px">CONFIGURAR WIFI</h1>
+  </div>
+  <div class="wifi-box" id="wifiActualInfo">Consultant xarxa actual...</div>
+  <input id="inputWifiSsid" class="wifi-input" type="text" placeholder="Nom de la nova WiFi (2.4 GHz)" autocomplete="off">
+  <input id="inputWifiPass" class="wifi-input" type="password" placeholder="Contrasenya de la nova WiFi">
+  <button id="btnGuardarWifi" class="btn-wifi-save" onclick="cambiarWifi()">Canviar WiFi</button>
+  <div id="wifiStatus" class="wifi-msg"></div>
+  <div style="border-top:1px solid #2a2a4a;margin-top:20px;padding-top:16px">
+    <button id="btnBorrarWifi" class="btn-log" style="color:#e94560;border-color:#e94560;padding:10px" onclick="borrarWifi()">✕ Esborrar WiFi i obrir portal (AP)</button>
+  </div>
+</div>
+
 <script>
   var BROKER   = "wss://g868e77d.ala.eu-central-1.emqxsl.com:8084/mqtt";
   var USER     = "portagarriga";
@@ -126,6 +150,7 @@
   var urlActual = "";
   var statusBloqueado = false;
   var timerToken = null;
+  var timerWifi = null;
 
   function getToken() {
     var params = new URLSearchParams(window.location.search);
@@ -263,6 +288,57 @@
     document.getElementById("vistaPrincipal").style.display   = "block";
   }
 
+  // ── Gestión WiFi remota ──
+  function mostrarWifi() {
+    document.getElementById("vistaPrincipal").style.display = "none";
+    document.getElementById("vistaWifi").style.display = "block";
+    document.getElementById("wifiStatus").innerHTML = "";
+    document.getElementById("btnGuardarWifi").disabled = false;
+    document.getElementById("btnGuardarWifi").textContent = "Canviar WiFi";
+    document.getElementById("btnBorrarWifi").disabled = false;
+    document.getElementById("wifiActualInfo").innerHTML = "Consultant xarxa actual...";
+    if (client && client.connected) client.publish(PREFIX + "/pedir_wifi", "1");
+  }
+
+  function volverDesdeWifi() {
+    document.getElementById("vistaWifi").style.display = "none";
+    document.getElementById("vistaPrincipal").style.display = "block";
+  }
+
+  function cambiarWifi() {
+    if (!client || !client.connected) return;
+    var ssid = document.getElementById("inputWifiSsid").value.trim();
+    var pass = document.getElementById("inputWifiPass").value;
+    if (!ssid || !pass) {
+      document.getElementById("wifiStatus").innerHTML = '<span style="color:#e94560">✗ Escriu el nom de la xarxa i la contrasenya</span>';
+      return;
+    }
+    if (!confirm('Canviar la WiFi del garatge a "' + ssid + '"?\n\nSi falla, tornarà automàticament a la xarxa actual.')) return;
+
+    var btn = document.getElementById("btnGuardarWifi");
+    btn.disabled = true;
+    btn.textContent = "Provant xarxa...";
+    document.getElementById("wifiStatus").innerHTML = '<span style="color:#f0c040">⏳ El sistema està provant la nova WiFi (fins a 20s)...</span>';
+
+    client.publish(PREFIX + "/nueva_wifi", ssid + "|" + pass);
+
+    if (timerWifi) clearTimeout(timerWifi);
+    timerWifi = setTimeout(function() {
+      btn.disabled = false;
+      btn.textContent = "Canviar WiFi";
+      document.getElementById("wifiStatus").innerHTML = '<span style="color:#e94560">Sense resposta. Comprova si s\'ha connectat o torna-ho a provar.</span>';
+    }, 25000);
+  }
+
+  function borrarWifi() {
+    if (!client || !client.connected) return;
+    if (!confirm("Esborrar la WiFi actual i reiniciar en mode configuració?\n\nHauràs de connectar-te a la xarxa 'GarajeConfig' per configurar una WiFi nova.")) return;
+    client.publish(PREFIX + "/borrar_wifi", "1");
+    document.getElementById("wifiStatus").innerHTML = '<span style="color:#f0c040">↻ Reiniciant en mode AP... Connecta\'t a la xarxa <b>GarajeConfig</b> (192.168.4.1)</span>';
+    document.getElementById("btnBorrarWifi").disabled = true;
+    document.getElementById("btnGuardarWifi").disabled = true;
+  }
+
   function conectar() {
     setEstado("conectando");
     var clientId = "web_portagarriga_" + Math.random().toString(16).substr(2, 8);
@@ -277,6 +353,7 @@
       client.subscribe(PREFIX + "/puerta");
       client.subscribe(PREFIX + "/log");
       client.subscribe(PREFIX + "/nombres_ok");
+      client.subscribe(PREFIX + "/wifi_result");
       if (!modoInvitado) { pedirLog(); pedirNoms(); }
       if (modoInvitado) client.publish(PREFIX + "/consulta_token", tokenInvitado);
     });
@@ -342,6 +419,36 @@
           document.getElementById("listaLog").innerHTML = '<p class="log-vacio">Error al llegir log</p>';
         }
       }
+
+      if (topic === PREFIX + "/wifi_result") {
+        if (msg.indexOf("{") === 0) {
+          try {
+            var w = JSON.parse(msg);
+            document.getElementById("wifiActualInfo").innerHTML =
+              '<b style="color:#4ecca3">● Xarxa actual:</b> ' + w.s +
+              '<br><b>IP:</b> ' + w.ip + ' &nbsp;|&nbsp; <b>Senyal:</b> ' + w.r + ' dBm';
+          } catch(e) {}
+        } else {
+          if (timerWifi) { clearTimeout(timerWifi); timerWifi = null; }
+          var btnW = document.getElementById("btnGuardarWifi");
+          if (msg === "RESET") {
+            document.getElementById("wifiStatus").innerHTML = '<span style="color:#f0c040">↻ Reiniciant en mode AP... Connecta\'t a la xarxa <b>GarajeConfig</b> (192.168.4.1)</span>';
+            return;
+          }
+          btnW.disabled = false;
+          btnW.textContent = "Canviar WiFi";
+          if (msg === "OK") {
+            document.getElementById("wifiStatus").innerHTML = '<span style="color:#4ecca3">✓ WiFi canviada i guardada correctament!</span>';
+            document.getElementById("inputWifiSsid").value = "";
+            document.getElementById("inputWifiPass").value = "";
+            setTimeout(function() { if (client && client.connected) client.publish(PREFIX + "/pedir_wifi", "1"); }, 1000);
+          } else if (msg === "ERROR") {
+            document.getElementById("wifiStatus").innerHTML = '<span style="color:#e94560">✗ Contrasenya o xarxa incorrecta. S\'ha restaurat la WiFi anterior.</span>';
+          } else {
+            document.getElementById("wifiStatus").innerHTML = '<span style="color:#e94560">✗ Error de format en les dades.</span>';
+          }
+        }
+      }
     });
   }
 
@@ -395,6 +502,7 @@
       document.getElementById("secInvitar").style.display  = "block";
       document.getElementById("btnLogWrap").style.display    = "block";
       document.getElementById("btnConfigWrap").style.display = "block";
+      document.getElementById("btnWifiWrap").style.display   = "block";
     }
     conectar();
   };
